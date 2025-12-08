@@ -34,6 +34,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         db: pool,
         google_service,
         paystack_service,
+        jwt_secret: config.jwt_secret,
     };
 
     // Build Router

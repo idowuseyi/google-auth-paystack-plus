@@ -2,6 +2,7 @@ use crate::config::Config;
 use crate::error::AppError;
 use reqwest::Client;
 use serde::Deserialize;
+use base64::{Engine as _, engine::general_purpose};
 
 #[derive(Deserialize, Debug)]
 pub struct GoogleTokenResponse {
@@ -43,11 +44,25 @@ impl GoogleService {
         self
     }
 
-    pub fn get_auth_url(&self) -> String {
-        format!(
-            "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope=openid%20email%20profile",
-            self.config.google_client_id, self.config.google_redirect_uri
-        )
+    pub fn get_auth_url(&self) -> (String, String) {
+        let state = self.generate_state();
+        
+        let auth_url = format!(
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope=openid%20email%20profile&state={}",
+            &self.config.google_client_id,
+            urlencoding::encode(&self.config.google_redirect_uri),
+            urlencoding::encode(&state)
+        );
+        
+        (auth_url, state)
+    }
+
+    fn generate_state(&self) -> String {
+        // Generate 32 bytes (256 bits) of cryptographically secure random data
+        use rand::RngCore;
+        let mut random_bytes = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut random_bytes);
+        general_purpose::URL_SAFE_NO_PAD.encode(random_bytes)
     }
 
     pub async fn exchange_code(&self, code: &str) -> Result<GoogleTokenResponse, AppError> {

@@ -23,5 +23,6 @@ pub fn create_router(state: AppState) -> Router {
             "/payments/:reference/status",
             get(payment::get_transaction_status),
         )
+        .layer(tower_cookies::CookieManagerLayer::new())
         .with_state(state)
 }

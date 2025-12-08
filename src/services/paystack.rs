@@ -128,4 +128,9 @@ impl PaystackService {
 
         Ok(response_body.data)
     }
+
+    /// Get the Paystack secret key for webhook signature validation
+    pub fn secret_key(&self) -> &str {
+        &self.config.paystack_secret_key
+    }
 }

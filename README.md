@@ -8,8 +8,10 @@ This project is a robust backend service implemented in Rust, demonstrating inte
     -   Secure OAuth 2.0 flow.
     -   User profile retrieval (Email, Name, Picture).
     -   Automatic user account creation/update in the database.
+    -   JWT token generation for authenticated sessions.
 -   **Paystack Payment**:
     -   Initiate transactions with unique references.
+    -   JWT-based authentication for payment endpoints.
     -   Secure webhook handling for transaction updates.
     -   On-demand transaction status verification.
 -   **Database**:
@@ -44,9 +46,12 @@ This project is a robust backend service implemented in Rust, demonstrating inte
     GOOGLE_CLIENT_SECRET=your_google_client_secret
     GOOGLE_REDIRECT_URI=http://localhost:3000/auth/google/callback
     PAYSTACK_SECRET_KEY=your_paystack_secret_key
+    JWT_SECRET=your-very-secure-random-secret-key-here
     PORT=3000
     RUST_LOG=info
     ```
+
+    > **Important**: Generate a strong, random secret for `JWT_SECRET` in production. This is used to sign and verify authentication tokens.
 
 3.  **Database Setup**:
     The application includes a migration runner. You can run migrations using the dedicated binary:
@@ -83,16 +88,30 @@ The server will start listening on `http://0.0.0.0:3000` (or the port specified 
     -   Callback URL for Google.
     -   Exchanges the authorization code for an access token.
     -   Creates or updates the user in the database.
-    -   Returns user details on success.
+    -   Returns user details and a JWT token on success.
+    -   **Response**:
+        ```json
+        {
+          "user_id": "uuid",
+          "email": "user@example.com",
+          "name": "User Name",
+          "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+          "message": "Authentication successful"
+        }
+        ```
 
 ### Payments
 
 -   **POST /payments/paystack/initiate**
     -   Initiates a payment transaction.
+    -   **Requires Authentication**: Include JWT token in Authorization header.
+    -   **Headers**:
+        ```
+        Authorization: Bearer <jwt-token>
+        ```
     -   **Body**:
         ```json
         {
-          "user_id": "uuid-of-user",
           "amount": 5000 // Amount in Kobo (e.g., 50.00 NGN)
         }
         ```
@@ -131,6 +150,8 @@ cargo test
 -   `src/models.rs`: Database structs (User, Transaction).
 -   `src/routes/`: API route handlers.
 -   `src/services/`: External API integrations (Google, Paystack).
+-   `src/middleware/`: Authentication middleware (JWT validation).
+-   `src/utils/`: Utility functions (JWT creation/verification).
 -   `tests/`: Integration tests.
 
 ## License

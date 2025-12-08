@@ -24,6 +24,7 @@ async fn spawn_app(mock_server_uri: String) -> (axum::Router, sqlx::PgPool) {
         google_client_secret: "test_client_secret".to_string(),
         google_redirect_uri: "http://localhost:3000/auth/google/callback".to_string(),
         paystack_secret_key: "test_paystack_key".to_string(),
+        jwt_secret: "test_jwt_secret_for_testing_purposes".to_string(),
         port: 0,
     };
 
@@ -41,6 +42,7 @@ async fn spawn_app(mock_server_uri: String) -> (axum::Router, sqlx::PgPool) {
         db: pool.clone(),
         google_service,
         paystack_service,
+        jwt_secret: config.jwt_secret.clone(),
     };
 
     (create_router(state), pool)
@@ -51,7 +53,7 @@ async fn test_google_auth_flow() {
     let mock_server = MockServer::start().await;
     let (app, pool) = spawn_app(mock_server.uri()).await;
 
-    // 1. Test Auth URL
+    // 1. Test Auth URL - should set cookie with state
     let response = app
         .clone()
         .oneshot(
@@ -64,7 +66,22 @@ async fn test_google_auth_flow() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 
-    // 2. Test Callback
+    // Extract state from cookie
+    let cookies = response.headers().get_all("set-cookie");
+    let state_cookie = cookies
+        .iter()
+        .find(|c| c.to_str().unwrap().starts_with("oauth_state="))
+        .expect("Should have oauth_state cookie");
+    let state = state_cookie
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .strip_prefix("oauth_state=")
+        .unwrap();
+
+    // 2. Test Callback with state
     Mock::given(method("POST"))
         .and(path("/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -92,7 +109,8 @@ async fn test_google_auth_flow() {
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/auth/google/callback?code=123")
+                .uri(format!("/auth/google/callback?code=123&state={}", state))
+                .header("Cookie", format!("oauth_state={}", state))
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -130,6 +148,13 @@ async fn test_paystack_payment_flow() {
     .await
     .unwrap();
 
+    // Generate JWT token for the user
+    let jwt_token = google_auth_paystack_plus::utils::jwt::create_jwt(
+        user.id,
+        "test_jwt_secret_for_testing_purposes",
+    )
+    .unwrap();
+
     // 1. Initiate Payment
     Mock::given(method("POST"))
         .and(path("/transaction/initialize"))
@@ -152,9 +177,9 @@ async fn test_paystack_payment_flow() {
                 .method("POST")
                 .uri("/payments/paystack/initiate")
                 .header("Content-Type", "application/json")
+                .header("Authorization", format!("Bearer {}", jwt_token))
                 .body(Body::from(
                     json!({
-                        "user_id": user.id,
                         "amount": 5000
                     })
                     .to_string(),
@@ -198,6 +223,7 @@ async fn test_paystack_payment_flow() {
         .oneshot(
             Request::builder()
                 .uri(format!("/payments/{}/status", reference))
+                .header("Authorization", format!("Bearer {}", jwt_token))
                 .body(Body::empty())
                 .unwrap(),
         )
